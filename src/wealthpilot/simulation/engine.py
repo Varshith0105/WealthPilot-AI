@@ -6,7 +6,7 @@ from typing import Dict, List
 
 import numpy as np
 import pandas as pd
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from wealthpilot.database.seed import ASSET_UNIVERSE, generate_correlated_market_series
 from wealthpilot.execution.ledger import append_audit_log, execute_trade_with_gate
@@ -22,6 +22,7 @@ from wealthpilot.finance.metrics import (
 from wealthpilot.finance.optimizer import generate_rebalancing_trades, optimize_portfolio
 from wealthpilot.models.orm import (
     Asset,
+    AuditLog,
     Client,
     PortfolioHolding,
     Simulation,
@@ -47,13 +48,23 @@ def run_simulation(
     tickers = [a.ticker for a in assets]
     categories = {a.ticker: a.category for a in assets}
     asset_by_ticker = {a.ticker: a for a in assets}
+    asset_id_to_ticker = {a.id: a.ticker for a in assets}
 
     # Build DataFrame of simulated prices
     price_dict = {t: [p for p, _ in series[t]] for t in tickers}
     df_all_prices = pd.DataFrame(price_dict, index=pd.to_datetime(dates))
 
-    clients = db.query(Client).order_by(Client.id).limit(num_clients).all()
+    clients = (
+        db.query(Client)
+        .options(joinedload(Client.constraints), joinedload(Client.portfolio))
+        .order_by(Client.id)
+        .limit(num_clients)
+        .all()
+    )
     initial_aum = sum(c.portfolio.total_value for c in clients if c.portfolio)
+
+    last_audit_hash = db.query(AuditLog.payload_hash).order_by(AuditLog.id.desc()).limit(1).scalar() or "GENESIS"
+    audit_state = {"last_hash": last_audit_hash}
 
     sim = Simulation(
         id=sim_id,
@@ -85,7 +96,7 @@ def run_simulation(
                 continue
             invested = 0.0
             for h in port.holdings:
-                t = asset_by_ticker[next(k for k, v in asset_by_ticker.items() if v.id == h.asset_id)].ticker
+                t = asset_id_to_ticker[h.asset_id]
                 p = month_prices[t]
                 h.market_price = round(p, 4)
                 h.market_value = round(h.quantity * p, 2)
@@ -98,7 +109,6 @@ def run_simulation(
                 )
             for h in port.holdings:
                 h.weight = round(h.market_value / max(port.total_value, 1e-6), 6)
-        db.flush()
 
         # Market intelligence for this month
         recent_prices = df_window.tail(min(len(df_window), 63))
@@ -145,11 +155,11 @@ def run_simulation(
                 opt_cache[sig] = opt.weights
 
             target_weights = opt_cache[sig]
-            cur_holdings = {}
-            for h in port.holdings:
-                t = next((k for k, v in asset_by_ticker.items() if v.id == h.asset_id), None)
-                if t:
-                    cur_holdings[t] = h.quantity
+            cur_holdings = {
+                asset_id_to_ticker[h.asset_id]: h.quantity
+                for h in port.holdings
+                if h.asset_id in asset_id_to_ticker
+            }
 
             # Check allocation drift before trading
             max_drift = 0.0
@@ -180,6 +190,9 @@ def run_simulation(
                         asset_tickers_order=tickers,
                         actor=f"Simulation({sim_id})",
                         auto_commit=False,
+                        all_assets=assets,
+                        asset_by_ticker=asset_by_ticker,
+                        audit_state=audit_state,
                     )
                     if decision.approved:
                         month_exec += 1
@@ -251,6 +264,7 @@ def run_simulation(
             "trades_rejected": total_rej,
             "duration_seconds": elapsed,
         },
+        previous_hash_override=audit_state["last_hash"],
     )
     db.commit()
     return sim

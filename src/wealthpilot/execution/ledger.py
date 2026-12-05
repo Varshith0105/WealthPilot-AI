@@ -41,10 +41,14 @@ def append_audit_log(
     action: str,
     outcome: str,
     details_dict: dict,
+    previous_hash_override: Optional[str] = None,
 ) -> AuditLog:
     """Append a hash-chained tamper-evident audit log entry."""
-    last = db.query(AuditLog).order_by(AuditLog.id.desc()).first()
-    previous_hash = last.payload_hash if last else "GENESIS"
+    if previous_hash_override is not None:
+        previous_hash = previous_hash_override
+    else:
+        last_hash = db.query(AuditLog.payload_hash).order_by(AuditLog.id.desc()).limit(1).scalar()
+        previous_hash = last_hash if last_hash else "GENESIS"
     details_str = json.dumps(details_dict, sort_keys=True, default=str)
     payload_hash = hashlib.sha256(f"{previous_hash}|{details_str}".encode("utf-8")).hexdigest()
     entry = AuditLog(
@@ -74,6 +78,9 @@ def execute_trade_with_gate(
     asset_tickers_order: Optional[List[str]] = None,
     actor: str = "ExecutionEngine",
     auto_commit: bool = True,
+    all_assets: Optional[List[Asset]] = None,
+    asset_by_ticker: Optional[Dict[str, Asset]] = None,
+    audit_state: Optional[Dict[str, str]] = None,
 ) -> tuple[ComplianceDecision, Optional[Trade]]:
     """
     Validate and atomically execute a trade.
@@ -94,14 +101,17 @@ def execute_trade_with_gate(
             market_prices=market_prices,
             cov_matrix=cov_matrix,
             asset_tickers_order=asset_tickers_order,
+            all_assets=all_assets,
+            asset_by_ticker=asset_by_ticker,
         )
 
         # Check if duplicate idempotency key already exists
-        existing_trade = db.query(Trade).filter_by(idempotency_key=idem_key).first()
-        if existing_trade is not None:
-            return decision, existing_trade
+        if any(not rc.passed and rc.rule_code == "IDEMPOTENCY_CHECK" for rc in decision.rule_checks):
+            existing_trade = db.query(Trade).filter_by(idempotency_key=idem_key).first()
+            if existing_trade is not None:
+                return decision, existing_trade
 
-        asset = db.query(Asset).filter_by(ticker=ticker).first()
+        asset = asset_by_ticker.get(ticker) if asset_by_ticker else db.query(Asset).filter_by(ticker=ticker).first()
         client = db.query(Client).filter_by(id=client_id).first()
         if not asset or not client or not client.portfolio:
             # Record compliance event if client exists
@@ -155,7 +165,6 @@ def execute_trade_with_gate(
                 simulation_id=simulation_id,
             )
             db.add(rejected_trade)
-            db.flush()
             db.add(
                 TradeApproval(
                     trade_id=trade_id,
@@ -175,7 +184,7 @@ def execute_trade_with_gate(
                     details=json.dumps({"ticker": ticker, "side": decision.side, "quantity": quantity}),
                 )
             )
-            append_audit_log(
+            audit_entry = append_audit_log(
                 db,
                 event_type="TRADE_REJECTED",
                 client_id=client_id,
@@ -188,21 +197,18 @@ def execute_trade_with_gate(
                     "quantity": quantity,
                     "reasons": decision.rejection_reasons,
                 },
+                previous_hash_override=audit_state.get("last_hash") if audit_state else None,
             )
+            if audit_state is not None:
+                audit_state["last_hash"] = audit_entry.payload_hash
             if auto_commit:
                 db.commit()
-            else:
-                db.flush()
             return decision, rejected_trade
 
         # Atomic execution block
         try:
             portfolio: Portfolio = client.portfolio
-            holding = (
-                db.query(PortfolioHolding)
-                .filter_by(portfolio_id=portfolio.id, asset_id=asset.id)
-                .first()
-            )
+            holding = next((h for h in portfolio.holdings if h.asset_id == asset.id), None)
 
             if decision.side == "BUY":
                 if portfolio.cash_balance + 1e-6 < decision.net_amount:
@@ -226,7 +232,7 @@ def execute_trade_with_gate(
                         market_value=round(quantity * decision.estimated_price, 2),
                         weight=0.0,
                     )
-                    db.add(holding)
+                    portfolio.holdings.append(holding)
             else:  # SELL
                 if not holding or holding.quantity + 1e-6 < quantity:
                     raise ValueError("Insufficient holdings at execution commit time.")
@@ -235,9 +241,8 @@ def execute_trade_with_gate(
                 holding.market_price = decision.estimated_price
                 holding.market_value = round(holding.quantity * decision.estimated_price, 2)
 
-            db.flush()
-            # Recompute portfolio totals & weights
-            all_holdings = db.query(PortfolioHolding).filter_by(portfolio_id=portfolio.id).all()
+            # Recompute portfolio totals & weights in-memory
+            all_holdings = list(portfolio.holdings)
             invested = sum(h.market_value for h in all_holdings)
             portfolio.invested_value = round(invested, 2)
             portfolio.total_value = round(portfolio.cash_balance + invested, 2)
@@ -265,7 +270,6 @@ def execute_trade_with_gate(
                 simulation_id=simulation_id,
             )
             db.add(executed_trade)
-            db.flush()
             db.add(
                 TradeApproval(
                     trade_id=trade_id,
@@ -284,7 +288,7 @@ def execute_trade_with_gate(
                     details=json.dumps({"ticker": ticker, "side": decision.side, "quantity": quantity}),
                 )
             )
-            append_audit_log(
+            audit_entry = append_audit_log(
                 db,
                 event_type="TRADE_EXECUTED",
                 client_id=client_id,
@@ -299,11 +303,12 @@ def execute_trade_with_gate(
                     "price": decision.estimated_price,
                     "net_amount": decision.net_amount,
                 },
+                previous_hash_override=audit_state.get("last_hash") if audit_state else None,
             )
+            if audit_state is not None:
+                audit_state["last_hash"] = audit_entry.payload_hash
             if auto_commit:
                 db.commit()
-            else:
-                db.flush()
             return decision, executed_trade
         except Exception:
             db.rollback()

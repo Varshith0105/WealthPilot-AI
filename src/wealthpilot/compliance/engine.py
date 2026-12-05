@@ -55,6 +55,8 @@ def validate_trade(
     market_prices: Optional[Dict[str, float]] = None,
     cov_matrix: Optional[np.ndarray] = None,
     asset_tickers_order: Optional[List[str]] = None,
+    all_assets: Optional[List[Asset]] = None,
+    asset_by_ticker: Optional[Dict[str, Asset]] = None,
 ) -> ComplianceDecision:
     """
     Independently validate a proposed trade against all 10 system invariants.
@@ -90,7 +92,11 @@ def validate_trade(
 
     # 3. Client & Portfolio isolation
     client = db.query(Client).filter_by(id=client_id).first()
-    asset = db.query(Asset).filter_by(ticker=ticker).first()
+    if all_assets is None:
+        all_assets = db.query(Asset).all()
+    if asset_by_ticker is None:
+        asset_by_ticker = {a.ticker: a for a in all_assets}
+    asset = asset_by_ticker.get(ticker)
     if not client or not client.constraints or not client.portfolio:
         record("CLIENT_ISOLATION", False, f"Client '{client_id}' or portfolio/constraints not found.")
         return ComplianceDecision(
@@ -132,11 +138,8 @@ def validate_trade(
         )
 
     # Determine price
-    holdings: List[PortfolioHolding] = (
-        db.query(PortfolioHolding).filter_by(portfolio_id=portfolio.id).all()
-    )
+    holdings: List[PortfolioHolding] = list(portfolio.holdings)
     holding_by_asset_id = {h.asset_id: h for h in holdings}
-    all_assets = db.query(Asset).all()
     asset_by_id = {a.id: a for a in all_assets}
 
     price = 0.0
