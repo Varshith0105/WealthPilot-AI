@@ -1,13 +1,8 @@
-<div align="center">
-
-# **Problem 5 – Autonomous Portfolio Management System**
-
-</div>
-
-> ### **`Candidate Name:`** **Varshith Julakanti**
-> ### **`Institution & Roll Identifier:`** **VIT-AP | 23BCE8221**
-> ### **`GitHub Repository Link:`** **https://github.com/Varshith0105/WealthPilot-AI**
-> ### **`Target Commit Hash:`** `1b2b12d` *(update if you push a newer final commit)*
+**Submission Header:** Problem 5 – Autonomous Portfolio Management System  
+**Candidate Name:** Varshith Julakanti  
+**Institution & Roll Identifier:** VIT-AP | 23BCE8221  
+**GitHub Repository Link:** https://github.com/Varshith0105/WealthPilot-AI  
+**Target Commit Hash:** `7da14e6` *(update with final commit SHA before submitting)*
 
 ---
 
