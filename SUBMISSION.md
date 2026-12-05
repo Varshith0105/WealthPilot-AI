@@ -3,7 +3,7 @@
 **Candidate Name:** Varshith Julakanti  
 **Institution:** VIT-AP University | 23BCE8221  
 **GitHub Repository:** https://github.com/Varshith0105/WealthPilot-AI  
-**Target Implementation Commit:** `5c0a50c` *(update after final push)*
+**Target Implementation Commit:** `25c0504ef868040a4579a1852b00cc64006d5ecd`
 
 ---
 
