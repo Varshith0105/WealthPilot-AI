@@ -6,6 +6,7 @@ from typing import Dict, List, Optional, Tuple
 import cvxpy as cp
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize
 
 from wealthpilot.finance.metrics import (
     portfolio_volatility,
@@ -68,6 +69,65 @@ def optimize_portfolio(
     sigma = eigvecs @ np.diag(eigvals) @ eigvecs.T
 
     lam = RISK_AVERSION_BY_PROFILE.get(risk_profile, 3.0)
+
+    # Fast-path SLSQP solver (0.7ms vs ~60ms CVXPY canonicalization per solve)
+    bounds = []
+    equity_indices = []
+    liquid_indices = []
+    for i, t in enumerate(tickers):
+        cat = categories.get(t, "")
+        if t in prohibited_assets or cat not in allowed_categories:
+            bounds.append((0.0, 0.0))
+        else:
+            bounds.append((0.0, max_single_asset_pct))
+        if cat == "equity":
+            equity_indices.append(i)
+        if cat == "liquid":
+            liquid_indices.append(i)
+
+    slsqp_cons = [{"type": "eq", "fun": lambda x: float(np.sum(x) - 1.0)}]
+    if equity_indices:
+        slsqp_cons.append({"type": "ineq", "fun": lambda x, idx=equity_indices: max_equity_pct - float(np.sum(x[idx]))})
+    if liquid_indices:
+        slsqp_cons.append({"type": "ineq", "fun": lambda x, idx=liquid_indices: float(np.sum(x[idx])) - min_liquidity_pct})
+    slsqp_cons.append({"type": "ineq", "fun": lambda x: (max_volatility ** 2) - float(x.T @ sigma @ x)})
+
+    x0 = np.array([0.0 if b[1] == 0.0 else 1.0 for b in bounds], dtype=float)
+    if x0.sum() > 0:
+        x0 /= x0.sum()
+        try:
+            res_slsqp = minimize(
+                lambda x: float(-(mu @ x) + lam * (x.T @ sigma @ x)),
+                x0,
+                method="SLSQP",
+                bounds=bounds,
+                constraints=slsqp_cons,
+                options={"ftol": 1e-8, "maxiter": 100},
+            )
+            if res_slsqp.success and res_slsqp.x is not None:
+                raw_w = np.maximum(res_slsqp.x, 0.0)
+                total = float(raw_w.sum())
+                if total > 1e-6:
+                    norm_w = raw_w / total
+                    norm_w = np.where(norm_w < 1e-3, 0.0, norm_w)
+                    if norm_w.sum() > 0:
+                        norm_w /= norm_w.sum()
+                        est_ret = portfolio_weighted_return(norm_w, mu)
+                        est_vol = portfolio_volatility(norm_w, sigma)
+                        eq_ok = (not equity_indices) or (float(norm_w[equity_indices].sum()) <= max_equity_pct + 1e-3)
+                        liq_ok = (not liquid_indices) or (float(norm_w[liquid_indices].sum()) >= min_liquidity_pct - 1e-3)
+                        if est_vol <= max_volatility + 1e-4 and eq_ok and liq_ok:
+                            return OptimizationResult(
+                                weights={t: round(float(norm_w[i]), 6) for i, t in enumerate(tickers)},
+                                expected_return=round(est_ret, 6),
+                                expected_volatility=round(est_vol, 6),
+                                sharpe_ratio=round(sharpe_ratio(est_ret, est_vol), 4),
+                                feasible=True,
+                                solver_status="OPTIMAL (SLSQP)",
+                                message="Constrained optimization converged successfully.",
+                            )
+        except Exception:
+            pass
 
     w = cp.Variable(n)
     port_ret = mu @ w

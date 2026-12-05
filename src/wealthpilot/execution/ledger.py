@@ -1,10 +1,11 @@
 """Atomic trade execution ledger with idempotency, locking, and tamper-evident audit logging."""
 
+from datetime import datetime, timezone
 import hashlib
 import json
 import threading
 import uuid
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 from sqlalchemy.orm import Session
@@ -42,6 +43,7 @@ def append_audit_log(
     outcome: str,
     details_dict: dict,
     previous_hash_override: Optional[str] = None,
+    defer_add: bool = False,
 ) -> AuditLog:
     """Append a hash-chained tamper-evident audit log entry."""
     if previous_hash_override is not None:
@@ -61,7 +63,8 @@ def append_audit_log(
         previous_hash=previous_hash,
         details=details_str,
     )
-    db.add(entry)
+    if not defer_add:
+        db.add(entry)
     return entry
 
 
@@ -81,6 +84,9 @@ def execute_trade_with_gate(
     all_assets: Optional[List[Asset]] = None,
     asset_by_ticker: Optional[Dict[str, Asset]] = None,
     audit_state: Optional[Dict[str, str]] = None,
+    client: Optional[Client] = None,
+    seen_idem_keys: Optional[set] = None,
+    bulk_buffer: Optional[Dict[str, List[Dict[str, Any]]]] = None,
 ) -> tuple[ComplianceDecision, Optional[Trade]]:
     """
     Validate and atomically execute a trade.
@@ -103,6 +109,8 @@ def execute_trade_with_gate(
             asset_tickers_order=asset_tickers_order,
             all_assets=all_assets,
             asset_by_ticker=asset_by_ticker,
+            client=client,
+            seen_idem_keys=seen_idem_keys,
         )
 
         # Check if duplicate idempotency key already exists
@@ -111,8 +119,12 @@ def execute_trade_with_gate(
             if existing_trade is not None:
                 return decision, existing_trade
 
+        if seen_idem_keys is not None:
+            seen_idem_keys.add(idem_key)
+
         asset = asset_by_ticker.get(ticker) if asset_by_ticker else db.query(Asset).filter_by(ticker=ticker).first()
-        client = db.query(Client).filter_by(id=client_id).first()
+        if client is None:
+            client = db.query(Client).filter_by(id=client_id).first()
         if not asset or not client or not client.portfolio:
             # Record compliance event if client exists
             if client:
@@ -148,42 +160,11 @@ def execute_trade_with_gate(
         ]
 
         if not decision.approved:
-            rejected_trade = Trade(
-                id=trade_id,
-                idempotency_key=idem_key,
-                client_id=client_id,
-                asset_id=asset.id,
-                side=decision.side,
-                quantity=quantity,
-                price=decision.estimated_price,
-                gross_amount=decision.gross_amount,
-                transaction_cost=decision.transaction_cost,
-                net_amount=decision.net_amount,
-                status="REJECTED",
-                compliance_decision="REJECTED",
-                rejection_reason="; ".join(decision.rejection_reasons),
-                simulation_id=simulation_id,
-            )
-            db.add(rejected_trade)
-            db.add(
-                TradeApproval(
-                    trade_id=trade_id,
-                    client_id=client_id,
-                    approved=False,
-                    rule_checks_json=json.dumps(rule_checks_payload),
-                )
-            )
+            rej_reason = "; ".join(decision.rejection_reasons)
             failed_codes = [rc.rule_code for rc in decision.rule_checks if not rc.passed]
-            db.add(
-                ComplianceEvent(
-                    client_id=client_id,
-                    trade_id=trade_id,
-                    rule_code=",".join(failed_codes) if failed_codes else "COMPLIANCE_GATE",
-                    decision="REJECTED",
-                    reason="; ".join(decision.rejection_reasons),
-                    details=json.dumps({"ticker": ticker, "side": decision.side, "quantity": quantity}),
-                )
-            )
+            rule_code_str = ",".join(failed_codes) if failed_codes else "COMPLIANCE_GATE"
+            rule_checks_str = json.dumps(rule_checks_payload)
+            details_json = json.dumps({"ticker": ticker, "side": decision.side, "quantity": quantity})
             audit_entry = append_audit_log(
                 db,
                 event_type="TRADE_REJECTED",
@@ -198,9 +179,57 @@ def execute_trade_with_gate(
                     "reasons": decision.rejection_reasons,
                 },
                 previous_hash_override=audit_state.get("last_hash") if audit_state else None,
+                defer_add=bulk_buffer is not None,
             )
             if audit_state is not None:
                 audit_state["last_hash"] = audit_entry.payload_hash
+            if bulk_buffer is not None:
+                now = datetime.now(timezone.utc)
+                bulk_buffer["trades"].append({
+                    "id": trade_id, "idempotency_key": idem_key, "client_id": client_id,
+                    "asset_id": asset.id, "side": decision.side, "quantity": quantity,
+                    "price": decision.estimated_price, "gross_amount": decision.gross_amount,
+                    "transaction_cost": decision.transaction_cost, "net_amount": decision.net_amount,
+                    "status": "REJECTED", "compliance_decision": "REJECTED",
+                    "rejection_reason": rej_reason, "simulation_id": simulation_id, "created_at": now,
+                })
+                bulk_buffer["approvals"].append({
+                    "trade_id": trade_id, "client_id": client_id, "approved": False,
+                    "rule_checks_json": rule_checks_str, "checked_by": "DeterministicComplianceGate",
+                    "created_at": now,
+                })
+                bulk_buffer["events"].append({
+                    "client_id": client_id, "trade_id": trade_id, "rule_code": rule_code_str,
+                    "decision": "REJECTED", "reason": rej_reason, "details": details_json,
+                    "created_at": now,
+                })
+                bulk_buffer["audits"].append({
+                    "event_type": audit_entry.event_type, "client_id": audit_entry.client_id,
+                    "actor": audit_entry.actor, "action": audit_entry.action,
+                    "outcome": audit_entry.outcome, "payload_hash": audit_entry.payload_hash,
+                    "previous_hash": audit_entry.previous_hash, "details": audit_entry.details,
+                    "created_at": now,
+                })
+                return decision, None
+            rejected_trade = Trade(
+                id=trade_id,
+                idempotency_key=idem_key,
+                client_id=client_id,
+                asset_id=asset.id,
+                side=decision.side,
+                quantity=quantity,
+                price=decision.estimated_price,
+                gross_amount=decision.gross_amount,
+                transaction_cost=decision.transaction_cost,
+                net_amount=decision.net_amount,
+                status="REJECTED",
+                compliance_decision="REJECTED",
+                rejection_reason=rej_reason,
+                simulation_id=simulation_id,
+            )
+            db.add(rejected_trade)
+            db.add(TradeApproval(trade_id=trade_id, client_id=client_id, approved=False, rule_checks_json=rule_checks_str))
+            db.add(ComplianceEvent(client_id=client_id, trade_id=trade_id, rule_code=rule_code_str, decision="REJECTED", reason=rej_reason, details=details_json))
             if auto_commit:
                 db.commit()
             return decision, rejected_trade
@@ -253,6 +282,57 @@ def execute_trade_with_gate(
             for h in all_holdings:
                 h.weight = round(h.market_value / max(portfolio.total_value, 1e-6), 6)
 
+            rule_checks_str = json.dumps(rule_checks_payload)
+            details_json = json.dumps({"ticker": ticker, "side": decision.side, "quantity": quantity})
+            audit_entry = append_audit_log(
+                db,
+                event_type="TRADE_EXECUTED",
+                client_id=client_id,
+                actor=actor,
+                action=f"EXECUTE_{decision.side}_{ticker}",
+                outcome="EXECUTED",
+                details_dict={
+                    "trade_id": trade_id,
+                    "ticker": ticker,
+                    "side": decision.side,
+                    "quantity": round(quantity, 4),
+                    "price": decision.estimated_price,
+                    "net_amount": decision.net_amount,
+                },
+                previous_hash_override=audit_state.get("last_hash") if audit_state else None,
+                defer_add=bulk_buffer is not None,
+            )
+            if audit_state is not None:
+                audit_state["last_hash"] = audit_entry.payload_hash
+            if bulk_buffer is not None:
+                now = datetime.now(timezone.utc)
+                bulk_buffer["trades"].append({
+                    "id": trade_id, "idempotency_key": idem_key, "client_id": client_id,
+                    "asset_id": asset.id, "side": decision.side, "quantity": round(quantity, 4),
+                    "price": decision.estimated_price, "gross_amount": decision.gross_amount,
+                    "transaction_cost": decision.transaction_cost, "net_amount": decision.net_amount,
+                    "status": "EXECUTED", "compliance_decision": "APPROVED",
+                    "rejection_reason": None, "simulation_id": simulation_id, "created_at": now,
+                })
+                bulk_buffer["approvals"].append({
+                    "trade_id": trade_id, "client_id": client_id, "approved": True,
+                    "rule_checks_json": rule_checks_str, "checked_by": "DeterministicComplianceGate",
+                    "created_at": now,
+                })
+                bulk_buffer["events"].append({
+                    "client_id": client_id, "trade_id": trade_id, "rule_code": "ALL_CHECKS_PASSED",
+                    "decision": "APPROVED", "reason": "All deterministic compliance and risk invariants passed.",
+                    "details": details_json, "created_at": now,
+                })
+                bulk_buffer["audits"].append({
+                    "event_type": audit_entry.event_type, "client_id": audit_entry.client_id,
+                    "actor": audit_entry.actor, "action": audit_entry.action,
+                    "outcome": audit_entry.outcome, "payload_hash": audit_entry.payload_hash,
+                    "previous_hash": audit_entry.previous_hash, "details": audit_entry.details,
+                    "created_at": now,
+                })
+                return decision, None
+
             executed_trade = Trade(
                 id=trade_id,
                 idempotency_key=idem_key,
@@ -270,43 +350,8 @@ def execute_trade_with_gate(
                 simulation_id=simulation_id,
             )
             db.add(executed_trade)
-            db.add(
-                TradeApproval(
-                    trade_id=trade_id,
-                    client_id=client_id,
-                    approved=True,
-                    rule_checks_json=json.dumps(rule_checks_payload),
-                )
-            )
-            db.add(
-                ComplianceEvent(
-                    client_id=client_id,
-                    trade_id=trade_id,
-                    rule_code="ALL_CHECKS_PASSED",
-                    decision="APPROVED",
-                    reason="All deterministic compliance and risk invariants passed.",
-                    details=json.dumps({"ticker": ticker, "side": decision.side, "quantity": quantity}),
-                )
-            )
-            audit_entry = append_audit_log(
-                db,
-                event_type="TRADE_EXECUTED",
-                client_id=client_id,
-                actor=actor,
-                action=f"EXECUTE_{decision.side}_{ticker}",
-                outcome="EXECUTED",
-                details_dict={
-                    "trade_id": trade_id,
-                    "ticker": ticker,
-                    "side": decision.side,
-                    "quantity": round(quantity, 4),
-                    "price": decision.estimated_price,
-                    "net_amount": decision.net_amount,
-                },
-                previous_hash_override=audit_state.get("last_hash") if audit_state else None,
-            )
-            if audit_state is not None:
-                audit_state["last_hash"] = audit_entry.payload_hash
+            db.add(TradeApproval(trade_id=trade_id, client_id=client_id, approved=True, rule_checks_json=rule_checks_str))
+            db.add(ComplianceEvent(client_id=client_id, trade_id=trade_id, rule_code="ALL_CHECKS_PASSED", decision="APPROVED", reason="All deterministic compliance and risk invariants passed.", details=details_json))
             if auto_commit:
                 db.commit()
             return decision, executed_trade

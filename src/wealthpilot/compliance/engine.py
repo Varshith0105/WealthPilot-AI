@@ -57,6 +57,8 @@ def validate_trade(
     asset_tickers_order: Optional[List[str]] = None,
     all_assets: Optional[List[Asset]] = None,
     asset_by_ticker: Optional[Dict[str, Asset]] = None,
+    client: Optional[Client] = None,
+    seen_idem_keys: Optional[set] = None,
 ) -> ComplianceDecision:
     """
     Independently validate a proposed trade against all 10 system invariants.
@@ -82,8 +84,11 @@ def validate_trade(
 
     # 2. Idempotency / duplicate guard
     if idempotency_key:
-        existing = db.query(Trade).filter_by(idempotency_key=idempotency_key).first()
-        if existing:
+        if seen_idem_keys is not None:
+            is_dup = idempotency_key in seen_idem_keys
+        else:
+            is_dup = db.query(Trade.id).filter_by(idempotency_key=idempotency_key).first() is not None
+        if is_dup:
             record("IDEMPOTENCY_CHECK", False, f"Duplicate idempotency_key '{idempotency_key}'.")
         else:
             record("IDEMPOTENCY_CHECK", True, "Idempotency key is unique.")
@@ -91,7 +96,8 @@ def validate_trade(
         record("IDEMPOTENCY_CHECK", True, "No duplicate key detected.")
 
     # 3. Client & Portfolio isolation
-    client = db.query(Client).filter_by(id=client_id).first()
+    if client is None:
+        client = db.query(Client).filter_by(id=client_id).first()
     if all_assets is None:
         all_assets = db.query(Asset).all()
     if asset_by_ticker is None:

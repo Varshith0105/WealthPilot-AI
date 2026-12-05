@@ -6,6 +6,7 @@ from typing import Dict, List
 
 import numpy as np
 import pandas as pd
+from sqlalchemy import insert
 from sqlalchemy.orm import Session, joinedload
 
 from wealthpilot.database.seed import ASSET_UNIVERSE, generate_correlated_market_series
@@ -24,9 +25,12 @@ from wealthpilot.models.orm import (
     Asset,
     AuditLog,
     Client,
+    ComplianceEvent,
     PortfolioHolding,
     Simulation,
     SimulationResult,
+    Trade,
+    TradeApproval,
 )
 
 
@@ -65,6 +69,8 @@ def run_simulation(
 
     last_audit_hash = db.query(AuditLog.payload_hash).order_by(AuditLog.id.desc()).limit(1).scalar() or "GENESIS"
     audit_state = {"last_hash": last_audit_hash}
+    seen_idem_keys: set = set()
+    bulk_buffer: Dict[str, List[dict]] = {"trades": [], "approvals": [], "events": [], "audits": []}
 
     sim = Simulation(
         id=sim_id,
@@ -193,6 +199,9 @@ def run_simulation(
                         all_assets=assets,
                         asset_by_ticker=asset_by_ticker,
                         audit_state=audit_state,
+                        client=client,
+                        seen_idem_keys=seen_idem_keys,
+                        bulk_buffer=bulk_buffer,
                     )
                     if decision.approved:
                         month_exec += 1
@@ -240,6 +249,14 @@ def run_simulation(
         total_exec += month_exec
         total_rej += month_rej
 
+    if bulk_buffer["trades"]:
+        db.execute(insert(Trade), bulk_buffer["trades"])
+    if bulk_buffer["approvals"]:
+        db.execute(insert(TradeApproval), bulk_buffer["approvals"])
+    if bulk_buffer["events"]:
+        db.execute(insert(ComplianceEvent), bulk_buffer["events"])
+    if bulk_buffer["audits"]:
+        db.execute(insert(AuditLog), bulk_buffer["audits"])
     elapsed = round(time.perf_counter() - t_start, 3)
     sim.status = "COMPLETED"
     sim.total_trades_executed = total_exec
