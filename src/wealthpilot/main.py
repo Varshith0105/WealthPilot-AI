@@ -44,6 +44,16 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
     app.include_router(api_router)
+
+    @app.get("/health", tags=["System"])
+    def root_health() -> dict:
+        """Lightweight liveness probe requiring no DB or LLM calls."""
+        return {
+            "status": "ok",
+            "service": settings.app_name,
+            "version": __version__,
+        }
+
     return app
 
 

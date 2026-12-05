@@ -445,6 +445,16 @@ def market_overview(
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
     assets = db.query(Asset).order_by(Asset.id).all()
+    if not assets:
+        return {
+            "scenario": scenario,
+            "regime": "NORMAL",
+            "assets": [],
+            "price_history": [],
+            "volatility_series": [],
+            "forecasts": [],
+            "synthetic_data_label": "SYNTHETIC CORRELATED MARKET DATA",
+        }
     tickers = [a.ticker for a in assets]
     asset_meta = {a.ticker: {"name": a.name, "category": a.category} for a in assets}
 
