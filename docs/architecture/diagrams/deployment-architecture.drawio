@@ -1,0 +1,32 @@
+<mxfile host="app.diagrams.net" modified="2026-12-05T14:00:00.000Z" agent="WealthPilotAI" version="24.7.17">
+  <diagram id="deployment-architecture" name="WealthPilot AI — Deployment Architecture">
+    <mxGraphModel dx="1300" dy="850" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1320" pageHeight="440" background="#F5F6F4">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="browser" value="Client Browser
+http://localhost:3000 (Docker)
+http://localhost:5173 (Local)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#030403;strokeColor=#030403;strokeWidth=2;fontColor=#FFFFFF;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="155" width="195" height="86" as="geometry" /></mxCell>
+        <mxCell id="fe" value="frontend Service (Nginx)
+Port 3000 -&gt; 80
+Static Vite React Bundle
+Proxies /api -&gt; backend:8000" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="345" y="155" width="235" height="86" as="geometry" /></mxCell>
+        <mxCell id="be" value="backend Service (FastAPI)
+Port 8000 (uvicorn)
+Healthcheck: /api/health
+depends_on: postgres healthy" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#EBFCE3;strokeColor=#1E6B07;strokeWidth=2;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="690" y="155" width="250" height="86" as="geometry" /></mxCell>
+        <mxCell id="pg" value="postgres Service (PG 16)
+Port 5432 | postgres:16-alpine
+Healthcheck: pg_isready
+Volume: pgdata" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="1055" y="155" width="215" height="86" as="geometry" /></mxCell>
+        <mxCell id="vol" value="Persistent Volume
+pgdata:/var/lib/postgresql/data
+(Local dev: data/wealthpilot.db)" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="1055" y="310" width="215" height="74" as="geometry" /></mxCell>
+        <mxCell id="edge_1" value="HTTP :3000" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="browser" target="fe"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="edge_2" value="/api/* Proxy" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#1E6B07;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="fe" target="be"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="edge_3" value="psycopg2 :5432" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="be" target="pg"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="edge_4" value="Mount" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="pg" target="vol"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

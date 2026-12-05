@@ -1,0 +1,72 @@
+<mxfile host="app.diagrams.net" modified="2026-12-05T14:00:00.000Z" agent="WealthPilotAI" version="24.7.17">
+  <diagram id="database-er" name="WealthPilot AI — Database Entity-Relationship Diagram">
+    <mxGraphModel dx="1300" dy="850" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1160" pageHeight="670" background="#F5F6F4">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="clients" value="clients
+PK id (String 32)
+risk_profile, horizon
+initial_capital" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#030403;strokeColor=#030403;strokeWidth=2;fontColor=#FFFFFF;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="65" y="100" width="215" height="95" as="geometry" /></mxCell>
+        <mxCell id="constraints" value="client_constraints
+PK id | FK client_id (1:1)
+max_equity_pct, max_vol
+prohibited_assets" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="65" y="265" width="215" height="92" as="geometry" /></mxCell>
+        <mxCell id="portfolios" value="portfolios
+PK id | FK client_id (1:1)
+cash_balance, total_value
+sharpe_ratio, max_drawdown" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#EBFCE3;strokeColor=#1E6B07;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="355" y="100" width="225" height="95" as="geometry" /></mxCell>
+        <mxCell id="holdings" value="portfolio_holdings
+PK id | FK portfolio_id
+FK client_id, asset_id
+quantity, market_value, weight" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="355" y="265" width="225" height="92" as="geometry" /></mxCell>
+        <mxCell id="assets" value="assets
+PK id | ticker (unique)
+category, risk_tier
+liquidity_score" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="655" y="265" width="205" height="92" as="geometry" /></mxCell>
+        <mxCell id="prices" value="market_prices
+PK id | FK asset_id
+price_date, price
+scenario, daily_return" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="925" y="265" width="205" height="92" as="geometry" /></mxCell>
+        <mxCell id="trades" value="trades
+PK id | idempotency_key
+FK client_id, asset_id
+side, status, decision" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#EBFCE3;strokeColor=#1E6B07;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="655" y="100" width="205" height="95" as="geometry" /></mxCell>
+        <mxCell id="approvals" value="trade_approvals
+PK id | FK trade_id
+FK client_id, approved
+rule_checks_json" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="925" y="100" width="205" height="95" as="geometry" /></mxCell>
+        <mxCell id="comp_ev" value="compliance_events
+PK id | FK client_id
+rule_code, decision, reason" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="65" y="420" width="215" height="88" as="geometry" /></mxCell>
+        <mxCell id="rules" value="compliance_rules
+PK id | rule_code
+severity, enabled" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="325" y="420" width="200" height="88" as="geometry" /></mxCell>
+        <mxCell id="agents" value="agent_executions
+PK id | run_id, client_id
+agent_name, status, duration" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="570" y="420" width="220" height="88" as="geometry" /></mxCell>
+        <mxCell id="audit" value="audit_logs
+PK id | event_type, actor
+payload_hash, previous_hash" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="835" y="420" width="250" height="88" as="geometry" /></mxCell>
+        <mxCell id="sims" value="simulations
+PK id | scenario, seed
+months, initial_aum, final_aum" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="65" y="550" width="230" height="88" as="geometry" /></mxCell>
+        <mxCell id="sim_res" value="simulation_results
+PK id | FK simulation_id
+month, total_aum, sharpe, regime" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="370" y="550" width="240" height="88" as="geometry" /></mxCell>
+        <mxCell id="profiles" value="user_profiles
+PK id | user_key (unique)
+display_name, role_title" style="rounded=1;whiteSpace=wrap;html=1;arcSize=12;fillColor=#FFFFFF;strokeColor=#CBD5E1;strokeWidth=1;fontColor=#030403;fontFamily=Inter,Arial,sans-serif;fontSize=12;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="670" y="550" width="240" height="88" as="geometry" /></mxCell>
+        <mxCell id="edge_1" value="1:1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="clients" target="constraints"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="edge_2" value="1:1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="clients" target="portfolios"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="edge_3" value="1:N" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="portfolios" target="holdings"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="edge_4" value="1:N" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="assets" target="holdings"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="edge_5" value="1:N" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="assets" target="prices"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="edge_6" value="1:N" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="assets" target="trades"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="edge_7" value="1:N" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="trades" target="approvals"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="edge_8" value="1:N" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="clients" target="comp_ev"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="edge_9" value="1:N" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#030403;strokeWidth=1.8;fontColor=#575B53;fontSize=10;" edge="1" parent="1" source="sims" target="sim_res"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+
+  html,
+  body {
+    background-color: #F5F6F4;
+    color: #030403;
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    overflow-x: hidden;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.wp-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E7EAE6;
+  border-radius: 18px;
+  box-shadow: 0 1px 3px rgba(3, 4, 3, 0.03), 0 1px 2px rgba(3, 4, 3, 0.02);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.wp-card:hover {
+  border-color: #D5DBD3;
+  box-shadow: 0 4px 12px rgba(3, 4, 3, 0.04);
+}

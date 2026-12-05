@@ -1,0 +1,29 @@
+{
+  "client_retrieval_50": {
+    "p50_ms": 0.504,
+    "p95_ms": 1.056,
+    "p99_ms": 1.923,
+    "mean_ms": 0.591
+  },
+  "portfolio_optimization": {
+    "p50_ms": 14.865,
+    "p95_ms": 21.67,
+    "p99_ms": 21.67,
+    "mean_ms": 15.209
+  },
+  "compliance_validation": {
+    "p50_ms": 1.868,
+    "p95_ms": 3.685,
+    "p99_ms": 13.928,
+    "mean_ms": 2.34
+  },
+  "langgraph_agent_workflow": {
+    "p50_ms": 196.122,
+    "p95_ms": 351.441,
+    "p99_ms": 351.441,
+    "mean_ms": 205.6
+  },
+  "simulation_24m_50clients_sec": 28.172,
+  "simulation_trades_executed": 2614,
+  "simulation_trades_rejected": 1544
+}
