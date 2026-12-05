@@ -327,6 +327,7 @@ export const SimulationPage: React.FC = () => {
               <th className="py-2 px-3">Clients</th>
               <th className="py-2 px-3 text-right">Final AUM</th>
               <th className="py-2 px-3 text-right">Executed</th>
+              <th className="py-2 px-3 text-right">Rejected</th>
               <th className="py-2 px-3 text-right">Duration</th>
               <th className="py-2 px-3">Status</th>
             </tr>
@@ -334,7 +335,7 @@ export const SimulationPage: React.FC = () => {
           <tbody className="divide-y divide-[#E7EAE6]">
             {simulations.length === 0 ? (
               <tr>
-                <td colSpan={8} className="py-8 text-center text-[#575B53]">
+                <td colSpan={9} className="py-8 text-center text-[#575B53]">
                   No simulation runs recorded yet. Launch a simulation above.
                 </td>
               </tr>
@@ -352,7 +353,12 @@ export const SimulationPage: React.FC = () => {
                   <td className="py-2.5 px-3 text-right font-semibold">
                     {fmtMoney(s.final_aum)}
                   </td>
-                  <td className="py-2.5 px-3 text-right">{s.total_trades_executed}</td>
+                  <td className="py-2.5 px-3 text-right text-[#1E6B07] font-semibold">
+                    {s.total_trades_executed}
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-red-600 font-semibold">
+                    {s.total_trades_rejected}
+                  </td>
                   <td className="py-2.5 px-3 text-right">{s.duration_seconds}s</td>
                   <td className="py-2.5 px-3">
                     <StatusBadge status={s.status} />
