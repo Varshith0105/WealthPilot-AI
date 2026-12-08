@@ -115,22 +115,46 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
     }
   };
 
+  const tfSliceMap: Record<string, number> = {
+    "1M": 2,
+    "3M": 3,
+    "6M": 6,
+    "1Y": 12,
+    "2Y": 24,
+  };
+  const chartData = useMemo(
+    () => (summary ? summary.performance_series.slice(-tfSliceMap[timeframe]) : []),
+    [summary, timeframe]
+  );
+
+  const donutData = useMemo(
+    () =>
+      summary
+        ? Object.entries(summary.category_allocation).map(([k, v]) => ({
+            name: k.replace("_", " ").toUpperCase(),
+            value: v,
+          }))
+        : [],
+    [summary]
+  );
+
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse">
-        <div className="flex justify-between items-center">
+        <div className="flex flex-wrap justify-between items-center gap-4 min-h-[56px]">
+          <div className="h-12 w-72 bg-white rounded-2xl border border-[#E7EAE6]" />
           <div className="h-10 w-64 bg-white rounded-2xl border border-[#E7EAE6]" />
-          <div className="h-10 w-56 bg-white rounded-2xl border border-[#E7EAE6]" />
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
           {[1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="h-32 bg-white rounded-2xl border border-[#E7EAE6]" />
+            <div key={i} className="h-[132px] bg-white rounded-2xl border border-[#E7EAE6]" />
           ))}
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="h-80 bg-white rounded-2xl border border-[#E7EAE6] lg:col-span-2" />
-          <div className="h-80 bg-white rounded-2xl border border-[#E7EAE6]" />
+          <div className="h-[388px] bg-white rounded-2xl border border-[#E7EAE6] lg:col-span-2" />
+          <div className="h-[388px] bg-white rounded-2xl border border-[#E7EAE6]" />
         </div>
+        <div className="h-[520px] bg-white rounded-2xl border border-[#E7EAE6]" />
       </div>
     );
   }
@@ -151,20 +175,6 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
       </div>
     );
   }
-
-  const tfSliceMap: Record<string, number> = {
-    "1M": 2,
-    "3M": 3,
-    "6M": 6,
-    "1Y": 12,
-    "2Y": 24,
-  };
-  const chartData = summary.performance_series.slice(-tfSliceMap[timeframe]);
-
-  const donutData = Object.entries(summary.category_allocation).map(([k, v]) => ({
-    name: k.replace("_", " ").toUpperCase(),
-    value: v,
-  }));
 
   const fmtMoney = (n: number) =>
     new Intl.NumberFormat("en-US", {

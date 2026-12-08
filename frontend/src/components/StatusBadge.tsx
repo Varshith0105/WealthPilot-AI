@@ -4,7 +4,7 @@ interface StatusBadgeProps {
   status: string;
 }
 
-export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
+export const StatusBadge: React.FC<StatusBadgeProps> = React.memo(({ status }) => {
   const norm = status.toUpperCase();
   let cls = "bg-[#F5F6F4] text-[#575B53] border-[#E7EAE6]";
   if (
@@ -32,4 +32,4 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({ status }) => {
       {status}
     </span>
   );
-};
+});

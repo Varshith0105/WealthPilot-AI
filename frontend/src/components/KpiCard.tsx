@@ -10,7 +10,7 @@ interface KpiCardProps {
   icon: React.ReactNode;
 }
 
-export const KpiCard: React.FC<KpiCardProps> = ({
+export const KpiCard: React.FC<KpiCardProps> = React.memo(({
   title,
   value,
   subtitle,
@@ -50,4 +50,4 @@ export const KpiCard: React.FC<KpiCardProps> = ({
       </div>
     </div>
   );
-};
+});

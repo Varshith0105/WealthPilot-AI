@@ -1,12 +1,13 @@
 """FastAPI REST API routes for WealthPilot AI."""
 
+import time
 from typing import Any, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import desc, func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from wealthpilot import __version__
 from wealthpilot.agents.graph import _classify_regime_ml, run_multi_agent_workflow
@@ -62,6 +63,9 @@ from wealthpilot.models.schemas import (
 from wealthpilot.simulation.engine import run_simulation
 
 router = APIRouter(prefix="/api")
+
+_MARKET_CACHE: Dict[str, tuple[float, Dict[str, Any]]] = {}
+_MARKET_CACHE_TTL_SEC = 300.0
 
 
 def _build_client_summary(c: Client) -> ClientSummaryOut:
@@ -323,8 +327,74 @@ def list_portfolios(
     limit: int = Query(50, ge=1, le=50),
     db: Session = Depends(get_db),
 ) -> List[PortfolioOut]:
-    clients = db.query(Client).order_by(Client.id.asc()).limit(limit).all()
-    return [get_portfolio(c.id, db) for c in clients]
+    clients = (
+        db.query(Client)
+        .options(
+            joinedload(Client.portfolio)
+            .joinedload(Portfolio.holdings)
+            .joinedload(PortfolioHolding.asset)
+        )
+        .order_by(Client.id.asc())
+        .limit(limit)
+        .all()
+    )
+    assets_by_ticker = {a.ticker: a for a in db.query(Asset).all()}
+    out: List[PortfolioOut] = []
+    for client in clients:
+        port = client.portfolio
+        if not port:
+            continue
+        cat_alloc: Dict[str, float] = {
+            "equity": 0.0,
+            "gov_bond": 0.0,
+            "corp_bond": 0.0,
+            "gold": 0.0,
+            "liquid": round((port.cash_balance / max(port.total_value, 1e-6)) * 100.0, 2),
+        }
+        holdings_out: List[HoldingOut] = []
+        for h in port.holdings:
+            a = h.asset
+            if not a:
+                continue
+            cat_alloc[a.category] = round(cat_alloc.get(a.category, 0.0) + h.weight * 100.0, 2)
+            holdings_out.append(
+                HoldingOut(
+                    asset_id=a.id,
+                    ticker=a.ticker,
+                    name=a.name,
+                    category=a.category,
+                    quantity=h.quantity,
+                    avg_cost=h.avg_cost,
+                    market_price=h.market_price,
+                    market_value=h.market_value,
+                    weight=h.weight,
+                )
+            )
+        tpl = PROFILE_TEMPLATES.get(client.risk_profile, PROFILE_TEMPLATES["moderate"])
+        target_cat: Dict[str, float] = {"equity": 0.0, "gov_bond": 0.0, "corp_bond": 0.0, "gold": 0.0, "liquid": 0.0}
+        for t, w in tpl["target_weights"].items():
+            if t in assets_by_ticker:
+                cat = assets_by_ticker[t].category
+                target_cat[cat] = round(target_cat.get(cat, 0.0) + w * 100.0, 2)
+        out.append(
+            PortfolioOut(
+                client_id=client.id,
+                client_name=client.name,
+                risk_profile=client.risk_profile,
+                cash_balance=port.cash_balance,
+                invested_value=port.invested_value,
+                total_value=port.total_value,
+                unrealized_return_pct=port.unrealized_return_pct,
+                annualized_volatility=port.annualized_volatility,
+                sharpe_ratio=port.sharpe_ratio,
+                max_drawdown=port.max_drawdown,
+                compliance_status=port.compliance_status,
+                holdings=holdings_out,
+                category_allocation=cat_alloc,
+                target_allocation=target_cat,
+            )
+        )
+    return out
 
 
 @router.get("/portfolios/{client_id}", response_model=PortfolioOut, tags=["Portfolios"])
@@ -444,6 +514,11 @@ def market_overview(
     scenario: str = Query("normal"),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
+    now = time.monotonic()
+    cached = _MARKET_CACHE.get(scenario)
+    if cached and (now - cached[0]) < _MARKET_CACHE_TTL_SEC:
+        return cached[1]
+
     assets = db.query(Asset).order_by(Asset.id).all()
     if not assets:
         return {
@@ -527,7 +602,7 @@ def market_overview(
         for dt, r in vol_df.iterrows()
     ]
 
-    return {
+    payload = {
         "scenario": scenario,
         "regime": regime,
         "assets": asset_metrics,
@@ -536,6 +611,8 @@ def market_overview(
         "forecasts": forecasts,
         "synthetic_data_label": "SYNTHETIC CORRELATED MARKET DATA",
     }
+    _MARKET_CACHE[scenario] = (now, payload)
+    return payload
 
 
 @router.get("/risk/overview", tags=["Risk Management"])
