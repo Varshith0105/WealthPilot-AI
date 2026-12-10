@@ -66,6 +66,13 @@ router = APIRouter(prefix="/api")
 
 _MARKET_CACHE: Dict[str, tuple[float, Dict[str, Any]]] = {}
 _MARKET_CACHE_TTL_SEC = 300.0
+_DASHBOARD_CACHE: Optional[tuple[float, DashboardSummaryOut]] = None
+_DASHBOARD_CACHE_TTL_SEC = 15.0
+
+
+def _invalidate_dashboard_cache() -> None:
+    global _DASHBOARD_CACHE
+    _DASHBOARD_CACHE = None
 
 
 def _build_client_summary(c: Client) -> ClientSummaryOut:
@@ -106,6 +113,11 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
 
 @router.get("/dashboard/summary", response_model=DashboardSummaryOut, tags=["Dashboard"])
 def dashboard_summary(db: Session = Depends(get_db)) -> DashboardSummaryOut:
+    global _DASHBOARD_CACHE
+    now = time.monotonic()
+    if _DASHBOARD_CACHE and (now - _DASHBOARD_CACHE[0]) < _DASHBOARD_CACHE_TTL_SEC:
+        return _DASHBOARD_CACHE[1]
+
     portfolios = db.query(Portfolio).all()
     clients = db.query(Client).all()
     total_aum = sum(c.initial_capital for c in clients)
@@ -132,14 +144,18 @@ def dashboard_summary(db: Session = Depends(get_db)) -> DashboardSummaryOut:
     denom = max(sum(cat_totals.values()), 1e-6)
     category_allocation = {k: round((v / denom) * 100.0, 2) for k, v in cat_totals.items()}
 
-    # Compliance stats
-    total_validations = db.query(ComplianceEvent).count()
-    approved_trades = db.query(Trade).filter_by(status="EXECUTED").count()
-    rejected_trades = db.query(Trade).filter_by(status="REJECTED").count()
+    # Compliance stats (single grouped query)
+    total_validations = db.query(func.count(ComplianceEvent.id)).scalar() or 0
+    trade_counts = dict(
+        db.query(Trade.status, func.count(Trade.id)).group_by(Trade.status).all()
+    )
+    approved_trades = int(trade_counts.get("EXECUTED", 0))
+    rejected_trades = int(trade_counts.get("REJECTED", 0))
     compliance_violations = (
-        db.query(Trade)
+        db.query(func.count(Trade.id))
         .filter(Trade.status == "EXECUTED", Trade.compliance_decision != "APPROVED")
-        .count()
+        .scalar()
+        or 0
     )
     client_dist: Dict[str, int] = {"conservative": 0, "moderate": 0, "aggressive": 0}
     for c in clients:
@@ -231,7 +247,7 @@ def dashboard_summary(db: Session = Depends(get_db)) -> DashboardSummaryOut:
             "last_run": last_exec.created_at.isoformat() if last_exec else None,
         })
 
-    return DashboardSummaryOut(
+    summary_out = DashboardSummaryOut(
         total_aum=round(total_aum, 2),
         total_portfolio_value=round(total_val, 2),
         overall_return_pct=round(overall_ret, 2),
@@ -246,6 +262,8 @@ def dashboard_summary(db: Session = Depends(get_db)) -> DashboardSummaryOut:
         recent_activity=recent_activity,
         agent_statuses=agent_statuses,
     )
+    _DASHBOARD_CACHE = (now, summary_out)
+    return summary_out
 
 
 @router.get("/clients", response_model=PaginatedClientsOut, tags=["Clients"])
@@ -494,6 +512,7 @@ def trigger_agent_workflow(req: AgentRunRequest, db: Session = Depends(get_db)) 
     )
     if state.get("error"):
         raise HTTPException(status_code=404, detail=state["error"])
+    _invalidate_dashboard_cache()
     return {
         "run_id": state["run_id"],
         "client_id": state["client_id"],
@@ -717,6 +736,7 @@ def validate_proposed_trade(
             idempotency_key=req.idempotency_key,
             actor="ComplianceTestConsole",
         )
+        _invalidate_dashboard_cache()
         return TradeValidationResponse(
             approved=decision.approved,
             decision="APPROVED" if decision.approved else "REJECTED",
@@ -841,6 +861,7 @@ def trigger_simulation(
         months=req.months,
         num_clients=req.num_clients,
     )
+    _invalidate_dashboard_cache()
     return SimulationOut(
         id=sim.id,
         scenario=sim.scenario,

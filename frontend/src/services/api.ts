@@ -18,18 +18,57 @@ const BASE = RAW_API_URL
   : "/api";
 
 const CACHE_TTL_MS = 30_000;
+const LS_PREFIX = "wp_cache_v1:";
 const responseCache = new Map<string, { data: unknown; ts: number }>();
 const inflightRequests = new Map<string, Promise<unknown>>();
+
+function readLocalCache<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(`${LS_PREFIX}${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return (parsed?.data as T) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalCache(key: string, data: unknown): void {
+  try {
+    localStorage.setItem(`${LS_PREFIX}${key}`, JSON.stringify({ data, ts: Date.now() }));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function invalidateApiCache(prefixes?: string[]): void {
   if (!prefixes || prefixes.length === 0) {
     responseCache.clear();
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(LS_PREFIX)) localStorage.removeItem(k);
+      }
+    } catch {
+      // Ignore
+    }
     return;
   }
   for (const key of responseCache.keys()) {
     if (prefixes.some((p) => key.startsWith(p))) {
       responseCache.delete(key);
     }
+  }
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(LS_PREFIX)) {
+        const path = k.slice(LS_PREFIX.length);
+        if (prefixes.some((p) => path.startsWith(p))) localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // Ignore
   }
 }
 
@@ -82,6 +121,7 @@ async function request<T>(path: string, init?: RequestInit, ttlMs = 0): Promise<
     const data = (await res.json()) as T;
     if (isCacheableGet) {
       responseCache.set(normalizedPath, { data, ts: Date.now() });
+      writeLocalCache(normalizedPath, data);
     }
     return data;
   };
@@ -96,6 +136,12 @@ async function request<T>(path: string, init?: RequestInit, ttlMs = 0): Promise<
 }
 
 export const api = {
+  getCached: <T,>(path: string): T | null => {
+    const normalized = path.startsWith("/") ? path : `/${path}`;
+    const mem = responseCache.get(normalized);
+    if (mem) return mem.data as T;
+    return readLocalCache<T>(normalized);
+  },
   getHealth: () => request<{ status: string; clients_count: number }>("/health"),
   getDashboardSummary: () =>
     request<DashboardSummary>("/dashboard/summary", undefined, CACHE_TTL_MS),

@@ -47,7 +47,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onClearSearch,
   onStatsLoaded,
 }) => {
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const initialSummary = api.getCached<DashboardSummary>("/dashboard/summary");
+  const [summary, setSummary] = useState<DashboardSummary | null>(initialSummary);
   const [clients, setClients] = useState<ClientSummary[]>([]);
   const [totalClients, setTotalClients] = useState(0);
   const [page, setPage] = useState(1);
@@ -55,25 +56,40 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   const [sortBy, setSortBy] = useState<"id" | "value" | "return">("id");
   const [sortAsc, setSortAsc] = useState(true);
   const [timeframe, setTimeframe] = useState<"1M" | "3M" | "6M" | "1Y" | "2Y">("2Y");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialSummary);
+  const [slowWake, setSlowWake] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { profile } = useProfile();
 
-  const loadSummary = () => {
-    setLoading(true);
+  const loadSummary = (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
+    const timer = window.setTimeout(() => setSlowWake(true), 2500);
     api
       .getDashboardSummary()
       .then((res) => {
         setSummary(res);
         onStatsLoaded?.(res.rejected_trades);
       })
-      .catch((err) => setError(err?.message || "Failed to load dashboard data."))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!summary) {
+          setError(err?.message || "Failed to load dashboard data.");
+        }
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+        setSlowWake(false);
+        setLoading(false);
+      });
   };
 
   useEffect(() => {
-    loadSummary();
+    if (initialSummary) {
+      onStatsLoaded?.(initialSummary.rejected_trades);
+      loadSummary(true);
+    } else {
+      loadSummary(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -141,6 +157,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse">
+        {slowWake && (
+          <div className="px-4 py-2.5 rounded-xl bg-white border border-[#E7EAE6] text-xs font-medium text-[#575B53] flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-[#5BD62A] animate-ping" />
+            Waking up backend server on Render (free-tier cold start can take ~30–50s on first visit)...
+          </div>
+        )}
         <div className="flex flex-wrap justify-between items-center gap-4 min-h-[56px]">
           <div className="h-12 w-72 bg-white rounded-2xl border border-[#E7EAE6]" />
           <div className="h-10 w-64 bg-white rounded-2xl border border-[#E7EAE6]" />
@@ -166,7 +188,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
         <h3 className="text-base font-bold text-[#030403]">Unable to load dashboard</h3>
         <p className="text-sm text-[#575B53] mt-1 mb-4">{error}</p>
         <button
-          onClick={loadSummary}
+          onClick={() => loadSummary(false)}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#030403] text-white text-sm font-semibold"
         >
           <RefreshCw size={14} />
